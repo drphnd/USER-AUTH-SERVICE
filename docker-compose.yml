@@ -1,0 +1,33 @@
+version: '3.8'
+
+services:
+  user-auth-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: user-auth-service
+    ports:
+      - "8001:80"
+    environment:
+      APP_ENV: production
+      APP_DEBUG: false
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+# -----------------------------------------------------------------------
+# To integrate with other microservices via API Gateway, add to a shared
+# Docker network. Example:
+#
+# networks:
+#   microservices:
+#     external: true
+#
+# Then add to each service:
+#   networks:
+#     - microservices
+# -----------------------------------------------------------------------
