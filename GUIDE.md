@@ -1,421 +1,239 @@
-# 🔐 User Auth Microservice — Complete Guide
+# 🔐 User Auth Microservice — MySQL Edition
 
-Laravel 11 + JWT + SQLite | Docker Image siap pakai untuk microservice architecture
-
----
-
-## 📁 Struktur Folder
-
-```
-user-auth-service/
-├── app/
-│   ├── Http/
-│   │   ├── Controllers/
-│   │   │   ├── AuthController.php    ← Login, Register, Logout, Refresh, Me
-│   │   │   └── UserController.php    ← CRUD Users
-│   │   └── Middleware/
-│   │       └── RoleMiddleware.php    ← Cek role admin/user dari JWT
-│   ├── Models/
-│   │   └── User.php                  ← Model + JWTSubject
-│   └── Providers/
-│       └── AppServiceProvider.php
-├── bootstrap/
-│   ├── app.php                       ← Register middleware alias 'role'
-│   └── providers.php
-├── config/
-│   ├── auth.php                      ← Guard JWT untuk 'api'
-│   └── jwt.php                       ← Konfigurasi JWT
-├── database/
-│   ├── migrations/
-│   │   └── ..._create_users_table.php
-│   └── seeders/
-│       └── DatabaseSeeder.php        ← Default admin & user seeder
-├── docker/
-│   ├── nginx.conf
-│   ├── default.conf
-│   └── supervisord.conf
-├── routes/
-│   └── api.php                       ← Semua API endpoints
-├── .env.docker                       ← .env khusus Docker
-├── .env.example                      ← Template untuk local dev
-├── .dockerignore
-├── docker-compose.yml
-└── Dockerfile
-```
+Laravel 11 + JWT + MySQL | Docker Image untuk Microservice Architecture
 
 ---
 
-## 🚀 Quick Start — Build & Push ke Docker Hub
+## 📁 File yang Berubah dari Versi SQLite
 
-### Step 1: Masuk ke folder project
-```bash
-cd user-auth-service
-```
-
-### Step 2: Build Docker image
-```bash
-# Ganti 'namadockerhubmu' dengan username Docker Hub kamu
-docker build -t namadockerhubmu/user-auth-service .
-```
-
-> ⏳ Build pertama sekitar 3-5 menit karena install dependencies
-
-### Step 3: Push ke Docker Hub
-```bash
-docker push namadockerhubmu/user-auth-service
-```
-
-### Step 4: Teman bisa pull imagenya
-```bash
-docker pull namadockerhubmu/user-auth-service
-```
+| File | Perubahan |
+|------|-----------|
+| `Dockerfile` | Hapus `sqlite`, tambah `pdo_mysql` + `mysql-client` |
+| `docker/entrypoint.sh` | **Baru** — tunggu MySQL ready sebelum migrate |
+| `.env.docker` | DB config pakai variable MySQL |
+| `.env.example` | DB config MySQL untuk local dev |
+| `docker-compose.yml` | Tambah service `mysql` + volume + healthcheck |
+| `database/migrations/...` | Tetap sama (Blueprint compatible MySQL) |
 
 ---
 
-## 🧪 Test Lokal Sebelum Push
+## 🚀 Setup & Jalankan (Pertama Kali)
 
-```bash
-# Jalankan container di port 8001
-docker run -d -p 8000:80 --name auth-service namadockerhubmu/user-auth-service
-
-# Test health check
-curl http://localhost:8001/api/health
+### Step 1 — Stop container lama (kalau ada)
+```powershell
+docker stop user-auth-service
+docker rm user-auth-service
 ```
 
-Response:
-```json
-{
-  "status": "ok",
-  "service": "user-auth-service",
-  "version": "1.0.0",
-  "time": "2024-01-01T00:00:00+00:00"
-}
+### Step 2 — Build ulang image
+```powershell
+docker-compose build --no-cache
 ```
+
+### Step 3 — Jalankan semua service
+```powershell
+docker-compose up -d
+```
+
+Ini akan menjalankan **2 container** sekaligus:
+- `user-auth-mysql` — MySQL 8.0 server
+- `user-auth-service` — Laravel app
+
+### Step 4 — Monitor startup
+```powershell
+docker-compose logs -f
+```
+
+Kamu akan melihat urutan ini (normal):
+```
+user-auth-service  | ⏳ Waiting for MySQL to be ready...
+user-auth-mysql    | ready for connections
+user-auth-service  | ✅ MySQL is ready!
+user-auth-service  | 🔄 Running migrations...
+user-auth-service  | 🌱 Seeding database...
+user-auth-service  | 🚀 Starting services...
+```
+
+Tekan `Ctrl+C` untuk stop monitoring (container tetap jalan).
 
 ---
 
-## 🔌 API Endpoints
+## ✅ Testing Endpoints
 
-Base URL: `http://localhost:8001/api`
-
-### Authentication (Public — tanpa token)
-
-| Method | Endpoint | Deskripsi |
-|--------|----------|-----------|
-| POST | `/auth/register` | Register user baru (role selalu = `user`) |
-| POST | `/auth/login` | Login, dapat JWT token |
-
-### Authentication (Protected — perlu Bearer Token)
-
-| Method | Endpoint | Deskripsi |
-|--------|----------|-----------|
-| GET | `/auth/me` | Info user yang sedang login |
-| POST | `/auth/refresh` | Refresh JWT token |
-| POST | `/auth/logout` | Logout, invalidate token |
-
-### User CRUD
-
-| Method | Endpoint | Role | Deskripsi |
-|--------|----------|------|-----------|
-| GET | `/users` | Admin | List semua user |
-| POST | `/users` | Admin | Buat user baru (bisa set role) |
-| GET | `/users/{id}` | Admin/User* | Detail user |
-| PUT | `/users/{id}` | Admin/User* | Update user |
-| DELETE | `/users/{id}` | Admin | Hapus user |
-
-> *User biasa hanya bisa akses data dirinya sendiri
+### 1. Health Check
+```powershell
+Invoke-WebRequest -Uri "http://localhost:8001/api/health" -Method GET
+```
+Response: `{"status":"ok","service":"user-auth-service",...}`
 
 ---
 
-## 📝 Contoh Request & Response
-
-### Register
-```http
-POST /api/auth/register
-Content-Type: application/json
-
-{
-  "username": "johndoe",
-  "name": "John Doe",
-  "password": "secret123",
-  "password_confirmation": "secret123"
-}
+### 2. Login sebagai Admin
+```powershell
+Invoke-WebRequest -Uri "http://localhost:8001/api/auth/login" `
+  -Method POST `
+  -Headers @{"Content-Type"="application/json"} `
+  -Body '{"username":"admin","password":"admin123"}'
 ```
+Response berisi JWT token. **Copy token ini** untuk dipakai di request berikutnya.
 
-Response `201`:
-```json
-{
-  "status": "success",
-  "message": "User registered successfully",
-  "data": {
-    "user": {
-      "id": 3,
-      "username": "johndoe",
-      "name": "John Doe",
-      "role": "user"
-    },
-    "token": "eyJ0eXAiOiJKV1QiLC...",
-    "token_type": "Bearer",
-    "expires_in": 3600
+---
+
+### 3. Register User Baru
+```powershell
+Invoke-WebRequest -Uri "http://localhost:8001/api/auth/register" `
+  -Method POST `
+  -Headers @{"Content-Type"="application/json"} `
+  -Body '{"username":"johndoe","name":"John Doe","password":"secret123","password_confirmation":"secret123"}'
+```
+Role otomatis = `user`.
+
+---
+
+### 4. Get Profile (Me)
+```powershell
+# Ganti TOKEN_DISINI dengan JWT token dari login
+Invoke-WebRequest -Uri "http://localhost:8001/api/auth/me" `
+  -Method GET `
+  -Headers @{
+    "Content-Type"="application/json"
+    "Authorization"="Bearer TOKEN_DISINI"
   }
-}
-```
-
-### Login
-```http
-POST /api/auth/login
-Content-Type: application/json
-
-{
-  "username": "admin",
-  "password": "admin123"
-}
-```
-
-Response `200`:
-```json
-{
-  "status": "success",
-  "message": "Login successful",
-  "data": {
-    "user": {
-      "id": 1,
-      "username": "admin",
-      "name": "Administrator",
-      "role": "admin"
-    },
-    "token": "eyJ0eXAiOiJKV1QiLC...",
-    "token_type": "Bearer",
-    "expires_in": 3600
-  }
-}
-```
-
-### Akses Protected Endpoint
-```http
-GET /api/auth/me
-Authorization: Bearer eyJ0eXAiOiJKV1QiLC...
-```
-
-### Update User (Admin ubah role)
-```http
-PUT /api/users/3
-Authorization: Bearer <admin-token>
-Content-Type: application/json
-
-{
-  "name": "John Updated",
-  "role": "admin"
-}
 ```
 
 ---
 
-## 🔑 JWT Token Structure
-
-Token JWT yang digenerate berisi custom claims:
-```json
-{
-  "iss": "http://localhost",
-  "iat": 1700000000,
-  "exp": 1700003600,
-  "sub": "1",
-  "username": "admin",
-  "name": "Administrator",
-  "role": "admin"
-}
+### 5. List Semua User (Admin Only)
+```powershell
+Invoke-WebRequest -Uri "http://localhost:8001/api/users" `
+  -Method GET `
+  -Headers @{"Authorization"="Bearer TOKEN_ADMIN_DISINI"}
 ```
-
-> Frontend / API Gateway bisa decode token untuk tahu role user **tanpa perlu hit endpoint** — efisien!
 
 ---
 
-## 👥 Default Users (dari Seeder)
+### 6. Update User
+```powershell
+Invoke-WebRequest -Uri "http://localhost:8001/api/users/2" `
+  -Method PUT `
+  -Headers @{
+    "Content-Type"="application/json"
+    "Authorization"="Bearer TOKEN_ADMIN_DISINI"
+  } `
+  -Body '{"name":"John Updated","role":"admin"}'
+```
+
+---
+
+### 7. Delete User (Admin Only)
+```powershell
+Invoke-WebRequest -Uri "http://localhost:8001/api/users/2" `
+  -Method DELETE `
+  -Headers @{"Authorization"="Bearer TOKEN_ADMIN_DISINI"}
+```
+
+---
+
+### 8. Logout
+```powershell
+Invoke-WebRequest -Uri "http://localhost:8001/api/auth/logout" `
+  -Method POST `
+  -Headers @{"Authorization"="Bearer TOKEN_DISINI"}
+```
+
+---
+
+## 👥 Default Users (Seeder)
 
 | Username | Password | Role |
 |----------|----------|------|
 | `admin` | `admin123` | admin |
 | `testuser` | `user123` | user |
 
-> ⚠️ **WAJIB ganti password ini di production!**
+> ⚠️ Ganti password ini sebelum production!
 
 ---
 
-## 🏗️ Integrasi dengan API Gateway & Microservices
+## 🗄️ Akses Database MySQL Langsung
 
-### Arsitektur
+Untuk debug atau lihat isi database:
 
-```
-React Frontend
-      │
-      ▼
- API Gateway  ──────────────────────────┐
-      │                                 │
-      ├── /auth/*  → user-auth-service  │
-      ├── /products/* → product-service │
-      └── /orders/*  → order-service   │
-                                        │
-              Docker Network (shared)   │
+```powershell
+# Masuk ke MySQL container
+docker exec -it user-auth-mysql mysql -u auth_user -pauth_password user_auth_db
+
+# Query di dalam MySQL shell
+SELECT id, username, name, role FROM users;
+EXIT;
 ```
 
-### Docker Compose untuk semua services
+Atau pakai GUI seperti **TablePlus**, **DBeaver**, **MySQL Workbench**:
+- Host: `localhost`
+- Port: `3306`
+- Database: `user_auth_db`
+- Username: `auth_user`
+- Password: `auth_password`
+
+---
+
+## 🏗️ Integrasi dengan Microservices Lain
+
+Ketika teman kamu pull image ini dan gabungkan dengan service lain, 
+mereka perlu set environment variable MySQL di docker-compose mereka:
+
 ```yaml
-# docker-compose.yml di root project (buat oleh API Gateway owner)
-version: '3.8'
-
 services:
-  api-gateway:
-    image: namadockerhubmu/api-gateway
-    ports:
-      - "80:80"
-    networks:
-      - microservices
-
   user-auth-service:
-    image: namadockerhubmu/user-auth-service   # ← image ini
-    networks:
-      - microservices
-
-  product-service:
-    image: temannya/product-service
+    image: drphnd/user-auth-service   # pull dari Docker Hub
+    environment:
+      DB_HOST: nama-mysql-service     # sesuaikan
+      DB_PORT: 3306
+      DB_DATABASE: user_auth_db
+      DB_USERNAME: auth_user
+      DB_PASSWORD: auth_password
     networks:
       - microservices
 
 networks:
   microservices:
-    driver: bridge
-```
-
-### Config API Gateway (contoh Nginx sebagai Gateway)
-```nginx
-# Route ke user-auth-service
-location /api/auth/ {
-    proxy_pass http://user-auth-service/api/auth/;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-}
-
-location /api/users/ {
-    proxy_pass http://user-auth-service/api/users/;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-}
+    external: true
 ```
 
 ---
 
-## 🛡️ Role Middleware — Cara Pakai
+## 📦 Build & Push ke Docker Hub
 
-Middleware `role` sudah diregister di `bootstrap/app.php`.
+```powershell
+# Build
+docker build -t drphnd/user-auth-service .
 
-Di routes, tinggal tambahkan:
-```php
-// Admin only
-Route::middleware(['auth:api', 'role:admin'])->group(function () {
-    Route::get('/admin-only', ...);
-});
-
-// Admin atau User boleh
-Route::middleware(['auth:api', 'role:admin,user'])->group(function () {
-    Route::get('/both-ok', ...);
-});
-```
-
-Response jika role tidak sesuai `403`:
-```json
-{
-  "status": "error",
-  "message": "Forbidden. Insufficient permissions.",
-  "required_role": ["admin"],
-  "your_role": "user"
-}
+# Push
+docker push drphnd/user-auth-service
 ```
 
 ---
 
-## 🖥️ Setup Local Development (Laravel Herd)
+## 🛠️ Troubleshooting
 
-### Prerequisites
-- PHP 8.2+
-- Composer
-- Laravel Herd (sudah terinstall)
-
-### Steps
-```bash
-# 1. Clone / masuk ke folder project
-cd user-auth-service
-
-# 2. Install dependencies
-composer install
-
-# 3. Copy .env
-cp .env.example .env
-
-# 4. Generate app key
-php artisan key:generate
-
-# 5. Buat SQLite database
-touch database/database.sqlite
-
-# 6. Generate JWT secret
-php artisan jwt:secret
-
-# 7. Jalankan migration & seeder
-php artisan migrate --seed
-
-# 8. Jalankan via Herd atau artisan
-php artisan serve --port=8001
+### Container restart terus / error MySQL
+```powershell
+# Lihat logs detail
+docker-compose logs user-auth-service
+docker-compose logs mysql
 ```
 
----
-
-## ❗ Troubleshooting
-
-### JWT Secret kosong
-```bash
-php artisan jwt:secret --force
+### Reset total (hapus data MySQL juga)
+```powershell
+docker-compose down -v   # -v hapus volume MySQL
+docker-compose up -d --build
 ```
 
-### SQLite file tidak ada
-```bash
-touch database/database.sqlite
-php artisan migrate --seed
+### Cek container berjalan
+```powershell
+docker ps
 ```
 
-### Permission error di Docker
-```bash
-docker exec -it auth-service chmod -R 775 /var/www/html/storage
-```
-
-### Token expired (401)
-```http
-POST /api/auth/refresh
-Authorization: Bearer <expired-token>
-```
-
----
-
-## 📦 Summary Commands
-
-```bash
-# Build image
-docker build -t namadockerhubmu/user-auth-service .
-
-# Push ke Docker Hub
-docker push namadockerhubmu/user-auth-service
-
-# Run container
-docker run -d -p 8001:80 namadockerhubmu/user-auth-service
-
-# Pull image (teman-teman)
-docker pull namadockerhubmu/user-auth-service
-
-# Jalankan dengan docker-compose
-docker-compose up -d
-
-# Lihat logs
-docker logs auth-service -f
-
-# Masuk ke container
-docker exec -it auth-service sh
+### Masuk ke dalam container Laravel
+```powershell
+docker exec -it user-auth-service sh
 ```

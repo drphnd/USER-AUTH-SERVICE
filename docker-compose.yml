@@ -1,33 +1,48 @@
-version: '3.8'
-
 services:
+  mysql:
+    image: mysql:8.0
+    container_name: user-auth-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: user_auth_db
+      MYSQL_USER: auth_user
+      MYSQL_PASSWORD: auth_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
   user-auth-service:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: user-auth-service
+    restart: unless-stopped
     ports:
       - "8001:80"
     environment:
-      APP_ENV: production
-      APP_DEBUG: false
-    restart: unless-stopped
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_DATABASE: user_auth_db
+      DB_USERNAME: auth_user
+      DB_PASSWORD: auth_password
+    depends_on:
+      mysql:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost/api/health"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 40s
+      start_period: 60s
 
-# -----------------------------------------------------------------------
-# To integrate with other microservices via API Gateway, add to a shared
-# Docker network. Example:
-#
-# networks:
-#   microservices:
-#     external: true
-#
-# Then add to each service:
-#   networks:
-#     - microservices
-# -----------------------------------------------------------------------
+volumes:
+  mysql_data:
+    driver: local

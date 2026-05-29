@@ -1,9 +1,8 @@
 FROM php:8.2-fpm-alpine
 
-# Set working directory
 WORKDIR /var/www/html
 
-# Install system dependencies
+# Install system dependencies + MySQL extension
 RUN apk add --no-cache \
     git \
     curl \
@@ -11,48 +10,39 @@ RUN apk add --no-cache \
     libxml2-dev \
     zip \
     unzip \
-    sqlite \
-    sqlite-dev \
     nginx \
     supervisor \
-    && docker-php-ext-install pdo pdo_sqlite xml
+    && docker-php-ext-install pdo pdo_mysql xml
 
 # Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
-# Copy application files
+# Copy composer files DULU, install dependencies
+COPY composer.json composer.lock* ./
+RUN composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
+
+# Copy semua application files
 COPY . .
 
-# Install PHP dependencies
-RUN composer install --no-dev --optimize-autoloader --no-interaction
+# Jalankan post-install scripts setelah semua file ada
+RUN composer run-script post-autoload-dump --no-interaction 2>/dev/null || true
 
-# Copy environment file
-COPY .env.docker .env
-
-# Generate application key
-RUN php artisan key:generate
-
-# Generate JWT secret
-RUN php artisan jwt:secret --force
-
-# Run migrations and seeders
-RUN php artisan migrate --force
-RUN php artisan db:seed --force
+# Generate placeholder .env untuk key:generate & jwt:secret
+RUN cp .env.example .env \
+    && php artisan key:generate \
+    && php artisan jwt:secret --force
 
 # Set permissions
 RUN chown -R www-data:www-data /var/www/html \
     && chmod -R 755 /var/www/html/storage \
     && chmod -R 755 /var/www/html/bootstrap/cache
 
-# Copy nginx config
+# Copy configs
 COPY docker/nginx.conf /etc/nginx/nginx.conf
 COPY docker/default.conf /etc/nginx/http.d/default.conf
-
-# Copy supervisor config
 COPY docker/supervisord.conf /etc/supervisord.conf
+COPY docker/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
 
-# Expose port 80
 EXPOSE 80
-
-# Start supervisor (manages nginx + php-fpm)
-CMD ["/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]
+ENTRYPOINT ["/entrypoint.sh"]
