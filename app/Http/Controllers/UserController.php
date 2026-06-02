@@ -5,15 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 
 class UserController extends Controller
 {
-    /**
-     * Display a listing of all users.
-     * Admin only.
-     */
     public function index(): JsonResponse
     {
         $users = User::select('id', 'username', 'name', 'role', 'created_at', 'updated_at')
@@ -26,15 +23,11 @@ class UserController extends Controller
         ]);
     }
 
-    /**
-     * Display a specific user.
-     * Admin can see any user. User can only see themselves.
-     */
     public function show(Request $request, int $id): JsonResponse
     {
-        $authUser = auth()->user();
+        /** @var User $authUser */
+        $authUser = Auth::user();
 
-        // If not admin, can only view own profile
         if ($authUser->role !== 'admin' && $authUser->id !== $id) {
             return response()->json([
                 'status'  => 'error',
@@ -45,7 +38,7 @@ class UserController extends Controller
         $user = User::select('id', 'username', 'name', 'role', 'created_at', 'updated_at')
             ->find($id);
 
-        if (! $user) {
+        if (!$user) {
             return response()->json([
                 'status'  => 'error',
                 'message' => 'User not found',
@@ -58,10 +51,6 @@ class UserController extends Controller
         ]);
     }
 
-    /**
-     * Create a new user.
-     * Admin only — can assign role.
-     */
     public function store(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
@@ -101,14 +90,10 @@ class UserController extends Controller
         ], 201);
     }
 
-    /**
-     * Update an existing user.
-     * Admin can update any user and change role.
-     * User can only update their own profile (no role change).
-     */
     public function update(Request $request, int $id): JsonResponse
     {
-        $authUser = auth()->user();
+        /** @var User $authUser */
+        $authUser = Auth::user();
 
         if ($authUser->role !== 'admin' && $authUser->id !== $id) {
             return response()->json([
@@ -119,7 +104,7 @@ class UserController extends Controller
 
         $user = User::find($id);
 
-        if (! $user) {
+        if (!$user) {
             return response()->json([
                 'status'  => 'error',
                 'message' => 'User not found',
@@ -132,7 +117,6 @@ class UserController extends Controller
             'password' => 'sometimes|string|min:6|confirmed',
         ];
 
-        // Only admin can change role
         if ($authUser->role === 'admin') {
             $rules['role'] = 'sometimes|in:admin,user';
         }
@@ -153,7 +137,6 @@ class UserController extends Controller
             $updateData['password'] = Hash::make($request->password);
         }
 
-        // Non-admin cannot update role
         if ($authUser->role !== 'admin') {
             unset($updateData['role']);
         }
@@ -175,15 +158,11 @@ class UserController extends Controller
         ]);
     }
 
-    /**
-     * Delete a user.
-     * Admin only.
-     */
     public function destroy(int $id): JsonResponse
     {
-        $authUser = auth()->user();
+        /** @var User $authUser */
+        $authUser = Auth::user();
 
-        // Prevent admin from deleting themselves
         if ($authUser->id === $id) {
             return response()->json([
                 'status'  => 'error',
@@ -193,7 +172,7 @@ class UserController extends Controller
 
         $user = User::find($id);
 
-        if (! $user) {
+        if (!$user) {
             return response()->json([
                 'status'  => 'error',
                 'message' => 'User not found',

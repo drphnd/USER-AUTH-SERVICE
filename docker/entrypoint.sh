@@ -9,9 +9,7 @@ JWT_SECRET_VALUE=$(grep "^JWT_SECRET=" /var/www/html/.env | cut -d'=' -f2-)
 echo "   APP_KEY   : $(echo $APP_KEY_VALUE | cut -c1-20)..."
 echo "   JWT_SECRET: $(echo $JWT_SECRET_VALUE | cut -c1-20)..."
 
-# Tulis ulang .env dengan APP_DEBUG=false tapi APP_ENV=local
-# Trick: gunakan APP_ENV=local agar Laravel tetap baca .env file
-# tapi behaviour tetap production (kita set APP_DEBUG=false)
+echo "📝 Writing final .env..."
 {
   echo "APP_NAME=\"User Auth Service\""
   echo "APP_ENV=local"
@@ -40,13 +38,20 @@ echo "   JWT_SECRET: $(echo $JWT_SECRET_VALUE | cut -c1-20)..."
   echo "JWT_REFRESH_TTL=20160"
 } > /var/www/html/.env
 
-echo "✅ .env written. Verifying..."
-php -r "
-require '/var/www/html/vendor/autoload.php';
-\$dotenv = Dotenv\Dotenv::createImmutable('/var/www/html');
-\$dotenv->load();
-echo 'JWT_SECRET from .env: [' . substr(\$_ENV['JWT_SECRET'] ?? 'EMPTY', 0, 20) . ']' . PHP_EOL;
-" 2>/dev/null || echo "   (dotenv check skipped)"
+# Fix storage permissions setiap kali container start
+# (mengatasi "Permission denied" pada laravel.log)
+mkdir -p /var/www/html/storage/logs \
+         /var/www/html/storage/framework/cache \
+         /var/www/html/storage/framework/sessions \
+         /var/www/html/storage/framework/views \
+         /var/www/html/bootstrap/cache
+
+chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
+chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
+touch /var/www/html/storage/logs/laravel.log
+chmod 664 /var/www/html/storage/logs/laravel.log
+
+php artisan config:clear
 
 echo "⏳ Waiting for MySQL to be ready..."
 until php -r "
